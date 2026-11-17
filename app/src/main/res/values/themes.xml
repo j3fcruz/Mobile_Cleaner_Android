@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws the real UI; this theme only controls the window before the first frame. -->
+    <style name="Theme.PatronHubCleaner" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/navy_50</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,85 @@
+{
+ "sqlite": "3.53.1",
+ "results": [
+  {
+   "check": "database reopens after migration, user_version=2",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "existing folder permission records preserved (2 rows, identical)",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "existing scan history preserved (identical)",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "deletion_audit: column layout equals Room entity expectation",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "hash_cache: column layout equals Room entity expectation",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "deletion_audit.id is AUTOINCREMENT",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "new tables accept rows; REPLACE on hash_cache primary key works",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "audit ids autoincrement",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "DAO query valid: SELECT * FROM deletion_audit ORDER BY timestampMillis DESC, ",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "DAO query valid: DELETE FROM deletion_audit WHERE id NOT IN (SELECT id FROM d",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "DAO query valid: SELECT * FROM hash_cache WHERE uri = 'content://x'",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "DAO query valid: DELETE FROM hash_cache WHERE cachedAtMillis < 100",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "trim keeps newest 1 audit row",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "PRAGMA integrity_check ok",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "migration statements are idempotent",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "fresh creation: all 4 tables with expected layout",
+   "pass": true,
+   "detail": ""
+  }
+ ]
+}
