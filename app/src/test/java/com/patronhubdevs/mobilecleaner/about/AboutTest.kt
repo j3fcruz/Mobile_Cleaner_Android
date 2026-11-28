@@ -92,10 +92,11 @@ class AboutTest {
     }
 
     @Test fun gradleVersionNameHasMatchingChangelog() {
-        val gradle = listOf(File("app/build.gradle.kts"), File("build.gradle.kts")).firstOrNull { it.exists() && it.readText().contains("versionName") }
-        assumeTrue("build.gradle.kts not reachable from the working directory", gradle != null)
-        val versionName = Regex("""versionName\s*=\s*"([^"]+)"""").find(gradle!!.readText())?.groupValues?.get(1)
-        assertNotNull("versionName not found in ${gradle.path}", versionName)
+        val props = listOf(File("version.properties"), File("../version.properties")).firstOrNull { it.exists() }
+        assumeTrue("version.properties not reachable from the working directory", props != null)
+        val versionName = Regex("""(?m)^VERSION_NAME=(.+)$""").find(props!!.readText())?.groupValues?.get(1)?.trim()
+        assertNotNull("VERSION_NAME not found in ${props.path}", versionName)
+        assertTrue("VERSION_CODE must be a positive integer", Regex("""(?m)^VERSION_CODE=([1-9]\d*)\s*$""").containsMatchIn(props.readText()))
         assertNotNull("add a ChangelogCatalog entry for $versionName", ChangelogCatalog.forInstalled(versionName!!))
     }
 

@@ -7,9 +7,12 @@ No account, no ads, no telemetry, and **no INTERNET permission**. Scanned file n
 ## Build
 
 ```
-./gradlew testDebugUnitTest assembleDebug     # APK: app/build/outputs/apk/debug/
-./scripts/verify-core.sh                      # JVM-only core tests, no Android SDK/network needed
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease   # debug APK: app/build/outputs/apk/debug/
+./scripts/verify-core.sh                      # JVM-only core tests (266), no Android SDK/network needed
+./scripts/test-package-zip.sh                 # ZIP + SOURCE-MANIFEST integrity regression test
+./scripts/generate-dependency-integrity.sh    # run once on a networked machine: verification metadata + lockfile
 ```
+CI: `.github/workflows/ci.yml` (written, not yet run). Gradle distribution checksum is pinned in `gradle-wrapper.properties`.
 Requires JDK 17+, Android SDK platform 35 (`ANDROID_HOME` or `local.properties`), network access to Google Maven / Maven Central / Gradle services.
 
 ## Layers (package `com.patronhubdevs.mobilecleaner`)
@@ -76,5 +79,13 @@ Consent state (`awaitingConsent`) lives in the ViewModel-scoped `DeletionControl
 * App sizes and last-used times require Usage Access; otherwise unavailable.
 * No RAM boosting, process killing or performance scores.
 
+## Audit remediation (Phase 1 audit, 2026-11-17)
+See `reports/remediation/AUDIT-REMEDIATION-REPORT.md`. Smart Cleaner now suggests only defensible junk (known caches, partial downloads, editor backups);
+files under folders merely *named* cache/tmp/temp are REVIEW items: never pre-selected, never bulk-selected, not counted as reclaimable.
+The preview shows each file's full path and the reason it was suggested. Nothing in this list has been compiled with Android tooling.
+
 ## Handoff
 See `BUILD-HANDOFF.md` for toolchain, exact commands, device matrix and verification status; evidence is in `reports/`.
+
+## Versioning
+`version.properties` is the single source for the app version and the delivered ZIP name (`scripts/package-zip.sh`). Build number in Settings -> About == the ZIP's `-b<N>`.

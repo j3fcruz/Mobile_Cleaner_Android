@@ -16,6 +16,9 @@ import com.patronhubdevs.mobilecleaner.duplicates.HashCache
 import com.patronhubdevs.mobilecleaner.cleaner.CacheRepositoryImpl
 import com.patronhubdevs.mobilecleaner.cleaner.CleanupExecutor
 import com.patronhubdevs.mobilecleaner.cleaner.DeletionPlanner
+import com.patronhubdevs.mobilecleaner.cleaner.FilePendingDeletionStore
+import com.patronhubdevs.mobilecleaner.cleaner.IoPendingDeletionStore
+import com.patronhubdevs.mobilecleaner.cleaner.PendingDeletionStore
 import com.patronhubdevs.mobilecleaner.data.RoomFolderRepository
 import com.patronhubdevs.mobilecleaner.data.RoomScanHistoryRepository
 import com.patronhubdevs.mobilecleaner.data.SystemPermissionState
@@ -73,6 +76,10 @@ class AppContainer(context: Context) {
     val auditHistory: AuditHistoryRepository by lazy { RoomAuditHistoryRepository(database.auditDao()) }
     val hashCache: HashCache by lazy { RoomHashCache(database.hashCacheDao()) }
     val deletionConsent: DeletionConsentSource get() = androidDeletion.consent
+
+    /** In-flight deletions per screen; private app storage, never backed up, never uploaded. */
+    fun pendingDeletionStore(operation: String): PendingDeletionStore =
+        IoPendingDeletionStore(FilePendingDeletionStore(java.io.File(app.noBackupFilesDir, "pending-deletion-$operation.txt")))
 
     /** Re-checks size / modification time immediately before every delete. */
     val cleanupExecutor: CleanupExecutor by lazy { CleanupExecutor(androidDeletion.deleter, stats = androidDeletion.stats) }

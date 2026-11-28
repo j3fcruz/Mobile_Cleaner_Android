@@ -194,18 +194,25 @@ fun FileLine(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** Show the complete origin path (wrapping) instead of only the parent folder. */
+    fullPath: Boolean = false,
+    /** Why this file is suggested, shown under the path. */
+    reason: String? = null,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         leading?.invoke()
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                item.parentPath.ifBlank { "/" },
+                if (fullPath) item.relativePath.ifBlank { item.name } else item.parentPath.ifBlank { "/" },
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                maxLines = if (fullPath) 4 else 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (reason != null) {
+                Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(
                 "${sizeText(item)}  -  ${formatDate(item.lastModifiedMillis)}",
                 style = MaterialTheme.typography.bodyMedium,

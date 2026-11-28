@@ -49,6 +49,7 @@ class DuplicatesViewModel(private val c: AppContainer) : ViewModel() {
         executor = c.cleanupExecutor,
         audit = c.auditHistory,
         operation = "duplicates",
+        pendingStore = c.pendingDeletionStore("duplicates"),
         onItemsRemoved = { ids ->
             c.fileIndexer.remove(ids)
             _state.update { s ->
@@ -60,6 +61,9 @@ class DuplicatesViewModel(private val c: AppContainer) : ViewModel() {
             }
         },
     )
+
+    /** After a process death mid-operation: re-validate what was in flight and offer it again only via a new preview. */
+    init { deletion.restorePending() }
 
     fun toggleCategory(category: FileCategory) = _state.update {
         it.copy(categories = if (category in it.categories) it.categories - category else it.categories + category)

@@ -7,6 +7,8 @@ import com.patronhubdevs.mobilecleaner.cleaner.CleanupFailure
 import com.patronhubdevs.mobilecleaner.cleaner.CleanupReport
 import com.patronhubdevs.mobilecleaner.cleaner.DeletionPlan
 import com.patronhubdevs.mobilecleaner.cleaner.DeletionPlanner
+import com.patronhubdevs.mobilecleaner.cleaner.FailureReason
+import com.patronhubdevs.mobilecleaner.cleaner.PendingDeletionStore
 import com.patronhubdevs.mobilecleaner.domain.model.FileItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +33,13 @@ data class DeletionUiState(
     /** Cumulative result of the current deletion operation. */
     val report: CleanupReport? = null,
     val finished: Boolean = false,
+    /** Why each previewed item was suggested (item id -> reason); shown with the full origin path. */
+    val reasons: Map<String, String> = emptyMap(),
+    /**
+     * Set when this state was rebuilt after the process died mid-operation: what was found when the recorded items
+     * were re-checked. Anything still present is only offered through a normal preview; it is never deleted unasked.
+     */
+    val restoredNote: String? = null,
 )
 
 /**
@@ -45,14 +54,16 @@ class DeletionController(
     private val audit: AuditSink? = null,
     private val operation: String = "cleanup",
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Survives process death. Optional: without it, a killed process simply forgets the operation (nothing is deleted). */
+    private val pendingStore: PendingDeletionStore? = null,
 ) {
     private val _state = MutableStateFlow(DeletionUiState())
     val state: StateFlow<DeletionUiState> = _state.asStateFlow()
     private var job: Job? = null
 
-    fun preview(items: Collection<FileItem>, alsoBlocked: List<CleanupFailure> = emptyList()) {
+    fun preview(items: Collection<FileItem>, alsoBlocked: List<CleanupFailure> = emptyList(), reasons: Map<String, String> = emptyMap()) {
         if (_state.value.running) return
-        _state.value = DeletionUiState(plan = planner.plan(items).withBlocked(alsoBlocked))
+        _state.value = DeletionUiState(plan = planner.plan(items).withBlocked(alsoBlocked), reasons = reasons)
     }
 
     fun cancelPreview() {
@@ -63,16 +74,17 @@ class DeletionController(
         val plan = _state.value.plan ?: return
         if (_state.value.running || plan.isEmpty) return
         val confirmed = plan.confirm()
-        _state.update { it.copy(plan = null, running = true, report = null, finished = false) }
+        _state.update { it.copy(plan = null, running = true, report = null, finished = false, restoredNote = null) }
         job = scope.launch {
             try {
+                persistPending(confirmed.items) // so a process death mid-operation can be re-validated, never resumed blindly
                 val report = executor.execute(confirmed)
                 record(report)
                 applyReport(report, previous = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(running = false, finished = true) }
+                failSafely(confirmed.items, previous = null, cause = e)
             }
         }
     }
@@ -95,15 +107,74 @@ class DeletionController(
         job = scope.launch {
             try {
                 val reconciled = executor.reconcileAfterConsent(targets)
-                record(reconciled)
                 val coveredIds = targets.mapTo(HashSet()) { it.id }
-                val remaining = current.consentItems.filter { it.id !in coveredIds }
-                val previous = current.report ?: CleanupReport()
-                applyReport(reconciled.copy(pendingConsent = remaining), previous)
+                val remainingAll = current.consentItems.filter { it.id !in coveredIds }
+                // A declined multi-item batch ends the operation instead of asking again for every later batch.
+                // A single-item dialog (Android 10, one per file) may be declined without cancelling the others.
+                val declinedBatch = targets.size > 1 && reconciled.deleted.isEmpty() && reconciled.failed.isNotEmpty() && remainingAll.isNotEmpty()
+                val skipped = if (declinedBatch) remainingAll.map { CleanupFailure(it, FailureReason.NOT_ATTEMPTED.message) } else emptyList()
+                val remaining = if (declinedBatch) emptyList() else remainingAll
+                val round = reconciled.copy(failed = reconciled.failed + skipped)
+                record(round)
+                applyReport(round.copy(pendingConsent = remaining), current.report ?: CleanupReport())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(running = false, finished = true, consentItems = emptyList(), awaitingConsent = emptyList()) }
+                failSafely(current.consentItems, current.report ?: CleanupReport(), e)
+            }
+        }
+    }
+
+    /**
+     * Android offered no way to ask (no dialog could be built). Nothing is deleted or retried: each item is only
+     * checked, and any still present is reported as not deleted with a specific reason.
+     */
+    fun onConsentUnavailable() {
+        val current = _state.value
+        if (current.consentItems.isEmpty() || current.running) return
+        _state.update { it.copy(running = true, awaitingConsent = emptyList()) }
+        job = scope.launch {
+            try {
+                val report = executor.verifyOnly(current.consentItems, FailureReason.CONSENT_UNAVAILABLE)
+                record(report)
+                applyReport(report, current.report ?: CleanupReport())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failSafely(current.consentItems, current.report ?: CleanupReport(), e)
+            }
+        }
+    }
+
+    /**
+     * After the process died mid-operation: re-check every recorded item (read-only). Items already gone are
+     * reported as verified deleted; changed items are dropped; items still present are shown in a NEW preview that
+     * needs a fresh explicit confirmation. Nothing is deleted or retried automatically.
+     */
+    fun restorePending() {
+        val store = pendingStore ?: return
+        val s = _state.value
+        if (s.running || s.plan != null || s.consentItems.isNotEmpty()) return
+        job = scope.launch {
+            try {
+                val saved = store.load()
+                if (saved.isEmpty()) return@launch
+                store.clear() // offered once; a second death never re-offers stale state
+                val r = executor.revalidate(saved)
+                val report = CleanupReport(deleted = r.gone, failed = r.failed)
+                record(report)
+                if (r.gone.isNotEmpty()) onItemsRemoved(report.deletedIds)
+                val plan = if (r.stillPresent.isEmpty()) null else planner.plan(r.stillPresent)
+                val note = "An earlier cleanup was interrupted. ${r.gone.size} item(s) are verified gone, ${r.failed.size} changed and were left alone, " +
+                    "${r.stillPresent.size} still exist and need your confirmation again."
+                _state.update {
+                    if (it.running || it.plan != null) it
+                    else it.copy(plan = plan, report = if (plan == null) report else null, finished = plan == null, restoredNote = note)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Unrecoverable state: nothing is offered and nothing is deleted. The files remain as they are.
             }
         }
     }
@@ -123,9 +194,34 @@ class DeletionController(
         }
     }
 
-    private fun applyReport(report: CleanupReport, previous: CleanupReport?) {
+    /** Last-resort handler: whatever happened, report only what verification shows. Never assumes success. */
+    private suspend fun failSafely(items: List<FileItem>, previous: CleanupReport?, cause: Exception) {
+        val report = try {
+            executor.verifyOnly(items, FailureReason.INTERNAL_ERROR, cause.javaClass.simpleName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CleanupReport(failed = items.map { CleanupFailure(it, FailureReason.INTERNAL_ERROR.message) })
+        }
+        record(report)
+        applyReport(report, previous)
+    }
+
+    /** Persistence is best-effort and must never affect the deletion result. */
+    private suspend fun persistPending(items: List<FileItem>) {
+        val store = pendingStore ?: return
+        try {
+            if (items.isEmpty()) store.clear() else store.save(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun applyReport(report: CleanupReport, previous: CleanupReport?) {
         val merged = if (previous == null) report else previous.copy(pendingConsent = emptyList()) + report
         if (report.deleted.isNotEmpty()) onItemsRemoved(report.deletedIds)
+        persistPending(report.pendingConsent)
         _state.update {
             it.copy(
                 running = false,

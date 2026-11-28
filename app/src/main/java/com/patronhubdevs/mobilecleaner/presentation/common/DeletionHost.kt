@@ -52,7 +52,7 @@ fun DeletionHost(controller: DeletionController) {
                 controller.consentRequested(request.covers)
                 consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
             } else {
-                controller.onConsentResult(state.consentItems) // cannot ask -> verification reports them as not deleted
+                controller.onConsentUnavailable() // cannot ask -> nothing is deleted or retried; items are verified and reported
             }
         }
     }
@@ -63,6 +63,7 @@ fun DeletionHost(controller: DeletionController) {
             title = { Text("Delete ${plan.allowed.size} item(s)?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.restoredNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     Text(
                         if (plan.isEmpty) "Nothing here can be deleted safely."
                         else "This frees about ${ByteFormatter.format(plan.totalBytes)}. Deleted files cannot be restored by this app.",
@@ -70,7 +71,7 @@ fun DeletionHost(controller: DeletionController) {
                     )
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(plan.allowed, key = { it.id }) { item ->
-                            FileLine(item)
+                            FileLine(item, fullPath = true, reason = state.reasons[item.id])
                         }
                         items(plan.blocked, key = { "b:" + it.item.id }) { b ->
                             Text("Protected: ${b.item.name} - ${b.reason}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -99,6 +100,7 @@ fun DeletionHost(controller: DeletionController) {
             title = { Text("Cleanup result") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.restoredNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     Text("Deleted and verified: ${report.deleted.size} (${ByteFormatter.format(report.freedBytes)} freed)")
                     val notDeleted = report.failed.size + report.blocked.size
                     if (notDeleted > 0) {

@@ -26,6 +26,7 @@ class ScanEngine(
         val diagnostics = ScanDiagnostics()
         val buckets = LinkedHashMap<CleanerCategory, MutableList<FileItem>>()
         val seen = HashSet<String>()
+        val reasons = HashMap<String, String>()
         var scanned = 0
 
         for (enumerator in enumerators) {
@@ -35,8 +36,9 @@ class ScanEngine(
                 .collect { item ->
                     if (!seen.add(item.dedupeKey)) return@collect
                     scanned++
-                    classifier.classify(item, started, config)?.let { category ->
-                        buckets.getOrPut(category) { mutableListOf() }.add(item)
+                    classifier.classifyWithReason(item, started, config)?.let { c ->
+                        buckets.getOrPut(c.category) { mutableListOf() }.add(item)
+                        reasons[item.id] = c.reason
                     }
                     if (scanned % PROGRESS_STEP == 0) emit(ScanEvent.Progress(scanned, item.name))
                 }
@@ -59,6 +61,7 @@ class ScanEngine(
                     failedSources = diagnostics.failedSources,
                     startedAtMillis = started,
                     finishedAtMillis = clock(),
+                    reasons = reasons,
                 ),
             ),
         )

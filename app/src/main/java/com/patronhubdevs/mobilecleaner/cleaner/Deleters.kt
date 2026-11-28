@@ -49,8 +49,10 @@ class MediaDeleter(
         DeleteOutcome.Failed(FailureReason.NOT_FOUND)
     } catch (_: IOException) {
         DeleteOutcome.Failed(FailureReason.IO_ERROR)
+    } catch (_: IllegalArgumentException) {
+        DeleteOutcome.Failed(FailureReason.INVALID_URI)
     } catch (e: Exception) {
-        DeleteOutcome.Failed(FailureReason.IO_ERROR, e.javaClass.simpleName)
+        DeleteOutcome.Failed(FailureReason.PROVIDER_ERROR, e.javaClass.simpleName)
     }
 
     /** Android 10: after the user approved the per-file dialog the delete must be attempted again. */
@@ -117,8 +119,12 @@ class SafDeleter(private val ops: SafDeleteOps) {
             DeleteOutcome.Failed(FailureReason.NOT_FOUND)
         } catch (_: SecurityException) {
             DeleteOutcome.Failed(FailureReason.PERMISSION_DENIED)
+        } catch (_: IOException) {
+            DeleteOutcome.Failed(FailureReason.IO_ERROR)
+        } catch (_: IllegalArgumentException) {
+            DeleteOutcome.Failed(FailureReason.INVALID_URI)
         } catch (e: Exception) {
-            DeleteOutcome.Failed(FailureReason.IO_ERROR, e.javaClass.simpleName)
+            DeleteOutcome.Failed(FailureReason.PROVIDER_ERROR, e.javaClass.simpleName)
         }
     }
 

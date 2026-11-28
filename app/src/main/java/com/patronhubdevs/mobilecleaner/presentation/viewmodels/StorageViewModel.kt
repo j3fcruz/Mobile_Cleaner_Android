@@ -52,11 +52,15 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
         executor = c.cleanupExecutor,
         audit = c.auditHistory,
         operation = "storage",
+        pendingStore = c.pendingDeletionStore("storage"),
         onItemsRemoved = { ids ->
             c.fileIndexer.remove(ids)
             selection.update { it.retainOnly(it.ids - ids) }
         },
     )
+
+    /** After a process death mid-operation: re-validate what was in flight and offer it again only via a new preview. */
+    init { deletion.restorePending() }
 
     val state: StateFlow<StorageUiState> = combine(c.fileIndexer.state, query, folderPath, selection, device) { index, q, path, sel, dev ->
         when (index) {

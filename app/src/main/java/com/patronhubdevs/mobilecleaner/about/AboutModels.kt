@@ -39,6 +39,32 @@ data class ChangelogEntry(val version: String, val sections: List<ChangeSection>
 object ChangelogCatalog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.1",
+            sections = listOf(
+                ChangeSection(
+                    ChangeKind.BUG_FIXES,
+                    listOf(
+                        "Folders merely named cache, tmp or temp are no longer suggested as junk: they are listed for review, never pre-selected",
+                        "The deletion preview shows each file's full path and why it was suggested",
+                        "Deletion failures now say why (permission, invalid address, provider error) without exposing file paths",
+                        "Large cleanups ask Android for confirmation in bounded batches instead of one oversized request",
+                        "Cancelling a cleanup no longer risks a wrong result",
+                    ),
+                ),
+                ChangeSection(
+                    ChangeKind.IMPROVEMENTS,
+                    listOf(
+                        "Device Monitor refreshes only while the app is on screen",
+                        "A cleanup interrupted by the system is re-checked and needs your confirmation again before anything is deleted",
+                    ),
+                ),
+                ChangeSection(
+                    ChangeKind.SECURITY,
+                    listOf("Build integrity: pinned Gradle distribution checksum and verified source packaging"),
+                ),
+            ),
+        ),
+        ChangelogEntry(
             version = "1.0.0",
             sections = listOf(
                 ChangeSection(

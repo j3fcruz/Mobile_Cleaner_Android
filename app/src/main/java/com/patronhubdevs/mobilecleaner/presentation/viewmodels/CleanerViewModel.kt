@@ -51,6 +51,7 @@ class CleanerViewModel(private val c: AppContainer) : ViewModel() {
         executor = c.cleanupExecutor,
         audit = c.auditHistory,
         operation = "cleaner",
+        pendingStore = c.pendingDeletionStore("cleaner"),
         onItemsRemoved = { ids ->
             c.fileIndexer.remove(ids)
             _state.update { s ->
@@ -59,6 +60,9 @@ class CleanerViewModel(private val c: AppContainer) : ViewModel() {
             }
         },
     )
+
+    /** After a process death mid-operation: re-validate what was in flight and offer it again only via a new preview. */
+    init { deletion.restorePending() }
 
     private var scanJob: Job? = null
 
@@ -93,17 +97,20 @@ class CleanerViewModel(private val c: AppContainer) : ViewModel() {
     fun toggle(item: FileItem) = _state.update { it.copy(selection = it.selection.toggle(item.id)) }
 
     fun setCategorySelected(category: CleanerCategory, selected: Boolean) = _state.update { s ->
-        val ids = s.report?.categories?.get(category).orEmpty().map { it.id }
-        s.copy(selection = if (selected) s.selection.selectAll(ids) else s.selection.deselect(ids))
+        // Review-only categories can never be bulk-selected; each file must be ticked individually.
+        val report = s.report
+        val allIds = report?.categories?.get(category).orEmpty().map { it.id }
+        s.copy(selection = if (selected) s.selection.selectAll(report?.bulkSelectableIds(category).orEmpty()) else s.selection.deselect(allIds))
     }
 
-    fun selectAll() = _state.update { s -> s.copy(selection = s.selection.selectAll(s.report?.allItems.orEmpty().map { it.id })) }
+    fun selectAll() = _state.update { s -> s.copy(selection = s.selection.selectAll(s.report?.bulkSelectableItems.orEmpty().map { it.id })) }
     fun clearSelection() = _state.update { it.copy(selection = it.selection.clear()) }
 
     fun requestDeletion() {
         val s = _state.value
         val report = s.report ?: return
-        deletion.preview(s.selection.selectedItems(report.allItems))
+        val selected = s.selection.selectedItems(report.allItems)
+        deletion.preview(selected, reasons = report.reasons.filterKeys { id -> selected.any { it.id == id } })
     }
 
     fun addFolder(uri: String) {

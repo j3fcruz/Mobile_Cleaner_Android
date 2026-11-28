@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Version comes from version.properties (also used to name the delivered ZIP and shown in Settings -> About).
+val versionProps = java.util.Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+
+// Audit F-04: lock resolved dependency versions. Lenient until app/gradle.lockfile exists; generate it on a networked
+// machine with scripts/generate-dependency-integrity.sh (never hand-written).
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 android {
     namespace = "com.patronhubdevs.mobilecleaner"
     compileSdk = 35
@@ -13,8 +24,8 @@ android {
         applicationId = "com.patronhubdevs.mobilecleaner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = versionProps.getProperty("VERSION_CODE").trim().toInt()
+        versionName = versionProps.getProperty("VERSION_NAME").trim()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

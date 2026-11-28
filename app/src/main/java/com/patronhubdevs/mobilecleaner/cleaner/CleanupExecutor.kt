@@ -14,6 +14,21 @@ enum class FailureReason(val message: String) {
     VERIFICATION_FAILED("Deletion reported but the item still exists"),
     CONSENT_DECLINED("Not deleted (system confirmation declined or failed)"),
     CHANGED_SINCE_SCAN("File changed since the scan, so it was not deleted"),
+
+    /** The item address was rejected by the platform (malformed or not a document/media URI). */
+    INVALID_URI("Invalid item address"),
+
+    /** The storage provider failed in an unexpected way. Only the exception type is kept, never paths. */
+    PROVIDER_ERROR("Storage provider error"),
+
+    /** Android could not show the confirmation dialog, so nothing was deleted. */
+    CONSENT_UNAVAILABLE("Not deleted (Android could not show the confirmation dialog)"),
+
+    /** A confirmation dialog for an earlier batch was declined, so later batches were not requested. */
+    NOT_ATTEMPTED("Not attempted: the confirmation for an earlier batch was declined"),
+
+    /** An unexpected internal error stopped the operation; the item was verified, not assumed. */
+    INTERNAL_ERROR("Cleanup stopped by an unexpected error"),
 }
 
 sealed interface DeleteOutcome {
@@ -91,13 +106,13 @@ class DeletionPlanner(private val policy: CleanupSafetyPolicy = CleanupSafetyPol
     }
 }
 
-class CleanupExecutor(
+open class CleanupExecutor(
     private val deleter: FileDeleter,
     private val policy: CleanupSafetyPolicy = CleanupSafetyPolicy(),
     /** When set, every item is re-read right before deletion and skipped if missing or modified. */
     private val stats: FileStatProvider? = null,
 ) {
-    suspend fun execute(confirmed: ConfirmedDeletion): CleanupReport {
+    open suspend fun execute(confirmed: ConfirmedDeletion): CleanupReport {
         val deleted = ArrayList<FileItem>()
         val failed = ArrayList<CleanupFailure>()
         val blocked = ArrayList<CleanupFailure>()
@@ -138,7 +153,7 @@ class CleanupExecutor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DeleteOutcome.Failed(FailureReason.IO_ERROR, e.javaClass.simpleName)
+                DeleteOutcome.Failed(FailureReason.PROVIDER_ERROR, e.javaClass.simpleName)
             }
 
             when (outcome) {
@@ -165,19 +180,79 @@ class CleanupExecutor(
         val failed = ArrayList<CleanupFailure>()
         for (item in items) {
             currentCoroutineContext().ensureActive()
+            var retryFailure: Exception? = null
             try {
                 deleter.afterConsentDialog(item)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                retryFailure = e
             }
             if (existsSafely(item)) {
-                failed.add(CleanupFailure(item, FailureReason.CONSENT_DECLINED.message))
+                // Only the exception type is reported: never a path or URI.
+                failed.add(
+                    if (retryFailure == null) CleanupFailure(item, FailureReason.CONSENT_DECLINED.message)
+                    else CleanupFailure(item, FailureReason.PROVIDER_ERROR.message + " (${retryFailure.javaClass.simpleName})"),
+                )
             } else {
                 deleted.add(item)
             }
         }
         return CleanupReport(deleted = deleted, failed = failed)
+    }
+
+    /**
+     * Checks existence only. Never attempts a deletion, so it is safe wherever no user authorization is
+     * available (consent dialog could not be shown, unexpected error, restored state). Gone = deleted and
+     * verified; still present = not deleted, with [reason].
+     */
+    suspend fun verifyOnly(items: List<FileItem>, reason: FailureReason, detail: String? = null): CleanupReport {
+        val deleted = ArrayList<FileItem>()
+        val failed = ArrayList<CleanupFailure>()
+        val text = reason.message + (detail?.let { " ($it)" } ?: "")
+        for (item in items) {
+            currentCoroutineContext().ensureActive()
+            if (existsSafely(item)) failed.add(CleanupFailure(item, text)) else deleted.add(item)
+        }
+        return CleanupReport(deleted = deleted, failed = failed)
+    }
+
+    /** Result of re-checking items recorded before the process died. */
+    class Revalidation(
+        /** Verified absent now. */
+        val gone: List<FileItem>,
+        /** Still present and unchanged: may be offered again, but only through a fresh preview and confirmation. */
+        val stillPresent: List<FileItem>,
+        /** Changed since they were recorded: never offered again. */
+        val failed: List<CleanupFailure>,
+    )
+
+    /**
+     * Re-validates items from interrupted state. Reads only; nothing is deleted. An item whose state cannot be
+     * determined counts as still present (never as deleted), and its eventual deletion needs a new confirmation.
+     */
+    suspend fun revalidate(items: List<FileItem>): Revalidation {
+        val gone = ArrayList<FileItem>()
+        val present = ArrayList<FileItem>()
+        val failed = ArrayList<CleanupFailure>()
+        for (item in items) {
+            currentCoroutineContext().ensureActive()
+            if (!existsSafely(item)) { gone.add(item); continue }
+            val live = if (stats == null) null else try {
+                stats.stat(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            when {
+                live != null && !live.exists -> gone.add(item)
+                live != null && ChangeDetector.changedSinceScan(item, live) ->
+                    failed.add(CleanupFailure(item, FailureReason.CHANGED_SINCE_SCAN.message))
+                else -> present.add(item)
+            }
+        }
+        return Revalidation(gone, present, failed)
     }
 
     private suspend fun existsSafely(item: FileItem): Boolean = try {

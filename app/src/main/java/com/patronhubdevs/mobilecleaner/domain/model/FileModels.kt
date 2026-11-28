@@ -53,7 +53,7 @@ data class FileItem(
         get() = if (relativePath.isNotBlank()) "p:${relativePath.lowercase()}|$sizeBytes|$isDirectory" else "i:$id"
 }
 
-enum class CleanerCategory(val label: String, val description: String) {
+enum class CleanerCategory(val label: String, val description: String, val needsReview: Boolean = false) {
     EMPTY_DIRECTORY("Empty folders", "Folders that contain nothing"),
     EMPTY_FILE("Empty files", "Zero-byte files"),
     OLD_APK("Old installer files", "APK files that have not been touched for a while"),
@@ -61,4 +61,15 @@ enum class CleanerCategory(val label: String, val description: String) {
     OLD_DOWNLOAD("Old downloads", "Downloaded files not modified for a long time"),
     LARGE_FILE("Large files", "Files above your size threshold - review before deleting"),
     USER_FOLDER("Selected folders", "Files inside folders you chose for cleanup"),
+
+    /**
+     * Files in generically named folders (tmp, temp, cache, ...). These can be user documents or exports,
+     * so they are listed for review only: never preselected, never part of a bulk selection or of the
+     * reclaimable total. The user must tick each one individually.
+     */
+    TEMP_REVIEW(
+        "Review: files in temp/cache-named folders",
+        "Folder names alone do not prove these are disposable - check each file before selecting it",
+        needsReview = true,
+    ),
 }

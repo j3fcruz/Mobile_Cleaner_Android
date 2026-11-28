@@ -18,6 +18,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import com.patronhubdevs.mobilecleaner.domain.model.PlugType
 import com.patronhubdevs.mobilecleaner.presentation.common.Hint
@@ -32,8 +35,23 @@ import com.patronhubdevs.mobilecleaner.storage.ByteFormatter
 @Composable
 fun MonitorScreen(vm: MonitorViewModel) {
     val state by vm.state.collectAsState()
-    // Polling stops as soon as the screen is left.
-    DisposableEffect(Unit) { onDispose { vm.pause() } }
+    // Polling is tied to Lifecycle.State.STARTED: it stops when the app goes to the background or this screen is left,
+    // and resumes (if auto-refresh is still on) when the screen is STARTED again.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_START -> vm.onScreenStarted()
+                Lifecycle.Event.ON_STOP -> vm.onScreenStopped()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(obs) // replays ON_START immediately when the owner is already STARTED
+        onDispose {
+            owner.lifecycle.removeObserver(obs)
+            vm.onScreenStopped()
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         state.error?.let { NoticeCard(it, warning = true) }

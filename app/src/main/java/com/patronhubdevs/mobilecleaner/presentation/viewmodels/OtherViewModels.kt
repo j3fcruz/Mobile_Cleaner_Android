@@ -16,8 +16,8 @@ import com.patronhubdevs.mobilecleaner.domain.model.CacheClearResult
 import com.patronhubdevs.mobilecleaner.domain.model.CacheInfo
 import com.patronhubdevs.mobilecleaner.domain.model.DeviceSnapshot
 import com.patronhubdevs.mobilecleaner.domain.model.ScanSummary
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import com.patronhubdevs.mobilecleaner.monitor.MonitorPoller
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- Dashboard
@@ -71,31 +70,37 @@ data class MonitorUiState(val snapshot: DeviceSnapshot? = null, val autoRefresh:
 class MonitorViewModel(private val c: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(MonitorUiState())
     val state: StateFlow<MonitorUiState> = _state.asStateFlow()
-    private var poller: Job? = null
+
+    /** Polls only while auto-refresh is on AND the screen is STARTED (see MonitorScreen); never in the background. */
+    private val poller = MonitorPoller(viewModelScope, POLL_MILLIS) { readSnapshot() }
 
     init { refresh() }
 
-    fun refresh() {
-        viewModelScope.launch {
-            try {
-                val snap = c.deviceRepository.snapshot()
-                _state.update { it.copy(snapshot = snap, error = null) }
-            } catch (e: Exception) {
-                _state.update { it.copy(error = "Could not read device information.") }
-            }
+    private suspend fun readSnapshot() {
+        try {
+            val snap = c.deviceRepository.snapshot()
+            _state.update { it.copy(snapshot = snap, error = null) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(error = "Could not read device information.") }
         }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { readSnapshot() }
     }
 
     fun setAutoRefresh(enabled: Boolean) {
         _state.update { it.copy(autoRefresh = enabled) }
-        poller?.cancel()
-        poller = if (enabled) viewModelScope.launch {
-            while (isActive) { refresh(); delay(POLL_MILLIS) }
-        } else null
+        poller.setAutoRefresh(enabled)
     }
 
-    /** Called when the screen leaves the foreground so nothing polls in the background. */
-    fun pause() { if (_state.value.autoRefresh) setAutoRefresh(false) }
+    /** Screen reached Lifecycle.State.STARTED: resume polling if auto-refresh is on. */
+    fun onScreenStarted() = poller.setForeground(true)
+
+    /** Screen left STARTED (app backgrounded or tab left): stop polling; the switch keeps its setting. */
+    fun onScreenStopped() = poller.setForeground(false)
 
     private companion object { const val POLL_MILLIS = 3_000L }
 }

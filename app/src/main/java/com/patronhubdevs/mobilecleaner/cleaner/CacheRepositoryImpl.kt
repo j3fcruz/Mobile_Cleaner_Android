@@ -8,7 +8,6 @@ import com.patronhubdevs.mobilecleaner.security.PathGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.file.Files
 
 /** Touches only this application's own cache directories. Symlinks are never followed. */
 class CacheRepositoryImpl(context: Context) : CacheRepository {
@@ -36,19 +35,8 @@ class CacheRepositoryImpl(context: Context) : CacheRepository {
         CacheClearResult(freed, ownCache().totalBytes, failed)
     }
 
-    private fun isLink(f: File) = Files.isSymbolicLink(f.toPath())
+    // Traversal is iterative, bounded and symlink-safe (see CacheTree); no recursion over user-influenced depth.
+    private fun sizeOf(f: File): Long = CacheTree.sizeOf(f)
 
-    private fun sizeOf(f: File): Long {
-        if (isLink(f)) return 0L
-        if (f.isFile) return f.length()
-        return f.listFiles()?.sumOf { sizeOf(it) } ?: 0L
-    }
-
-    private fun deleteTree(root: File, f: File): Boolean {
-        if (!PathGuard.isWithin(root, f) && !isLink(f)) return false
-        if (!isLink(f) && f.isDirectory) {
-            f.listFiles()?.forEach { deleteTree(root, it) }
-        }
-        return f.delete() // deleting a symlink removes the link only, never its target
-    }
+    private fun deleteTree(root: File, f: File): Boolean = CacheTree.deleteTree(root, f)
 }

@@ -85,7 +85,7 @@ fun CleanerScreen(vm: CleanerViewModel, mediaAccess: MediaAccessLevel, onRequest
             item {
                 SectionCard {
                     Text("Reclaimable: ${ByteFormatter.format(report.reclaimableBytes)}", style = MaterialTheme.typography.titleLarge)
-                    Hint("Counted from ${report.itemCount} listed files out of ${report.scannedCount} examined. Space is only counted for files this app could actually see.")
+                    Hint("Counted from ${report.bulkSelectableItems.size} listed files out of ${report.scannedCount} examined. Space is only counted for files this app could actually see.")
                     if (report.inaccessibleCount > 0) Hint("${report.inaccessibleCount} entries could not be read and are not counted.")
                     if (report.failedSources.isNotEmpty()) NoticeCard("Some sources could not be read: " + report.failedSources.joinToString(), warning = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,12 +111,19 @@ fun CleanerScreen(vm: CleanerViewModel, mediaAccess: MediaAccessLevel, onRequest
                             Modifier.fillMaxWidth().clickable { expanded = if (open) expanded - category.name else expanded + category.name },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = allSelected, onCheckedChange = { vm.setCategorySelected(category, it) })
+                            Checkbox(
+                                checked = allSelected && !category.needsReview,
+                                enabled = !category.needsReview,
+                                onCheckedChange = { vm.setCategorySelected(category, it) },
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(category.label, style = MaterialTheme.typography.titleMedium)
                                 Hint("${items.size} item(s) - ${ByteFormatter.format(report.bytesIn(category))}")
                             }
                             Text(if (open) "Hide" else "Show", color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (category.needsReview) {
+                            Hint("Not selected and not counted as reclaimable. These may be your own documents or exports - open the list and tick only files you are sure about.")
                         }
                         if (category == CleanerCategory.LARGE_FILE || category == CleanerCategory.USER_FOLDER) {
                             Hint("Review carefully: these may be files you still want.")
@@ -128,6 +135,8 @@ fun CleanerScreen(vm: CleanerViewModel, mediaAccess: MediaAccessLevel, onRequest
                         FileLine(
                             item,
                             Modifier.clickable { vm.toggle(item) },
+                            fullPath = true,
+                            reason = report.reasons[item.id],
                             leading = { Checkbox(checked = state.selection.contains(item.id), onCheckedChange = { vm.toggle(item) }) },
                         )
                         HorizontalDivider()

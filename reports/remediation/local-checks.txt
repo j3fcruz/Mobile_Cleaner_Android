@@ -1,0 +1,32 @@
+### scripts/verify-core.sh
+Compiling 53 Android-free source files...
+Running 44 test classes...
+JUnit version 4.13.2
+..........................................................................................................................................................................................................................................................................
+Time: 6.601
+
+OK (266 tests)
+
+exit=0
+
+### scripts/test-package-zip.sh
+package-zip test OK (139 files verified, outer checksum OK, tamper detected)
+exit=0
+
+### scripts/stub-typecheck.sh
+stub type-check OK (not an Android compile)
+exit=0
+
+### scripts/verify-room-migration.py
+PASS fresh creation: all 4 tables with expected layout
+
+SQLite 3.53.1; 16/16 checks passed
+exit=0
+
+### CI YAML parse
+ci.yml parses (not executed on GitHub)
+exit=0
+
+### gradle-wrapper.jar sha256 (compare with gradle.org/release-checksums)
+7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar
+distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6

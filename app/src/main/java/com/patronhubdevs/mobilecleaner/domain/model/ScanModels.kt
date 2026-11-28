@@ -23,13 +23,27 @@ data class ScanReport(
     val failedSources: List<String>,
     val startedAtMillis: Long,
     val finishedAtMillis: Long,
+    /** Why each listed item was suggested (item id -> short reason), shown next to its full path. */
+    val reasons: Map<String, String> = emptyMap(),
 ) {
     val itemCount: Int get() = categories.values.sumOf { it.size }
 
-    /** Sum of sizes of the files actually listed in this report (folders count as zero). */
-    val reclaimableBytes: Long get() = categories.values.sumOf { list -> list.sumOf { it.effectiveSize } }
+    /**
+     * Sum of sizes of the listed files (folders count as zero). Categories that need review are excluded:
+     * they are not claimed as reclaimable space until the user selects individual files.
+     */
+    val reclaimableBytes: Long
+        get() = categories.entries.sumOf { (category, list) -> if (category.needsReview) 0L else list.sumOf { it.effectiveSize } }
+
+    /** Items that may be bulk-selected ("Select all"); review-only items are never included. */
+    val bulkSelectableItems: List<FileItem>
+        get() = categories.entries.filterNot { it.key.needsReview }.flatMap { it.value }
 
     val allItems: List<FileItem> get() = categories.values.flatten()
+
+    /** Ids a category checkbox may select in bulk. Review-only categories yield nothing. */
+    fun bulkSelectableIds(category: CleanerCategory): List<String> =
+        if (category.needsReview) emptyList() else categories[category].orEmpty().map { it.id }
 
     fun bytesIn(category: CleanerCategory): Long = categories[category].orEmpty().sumOf { it.effectiveSize }
 

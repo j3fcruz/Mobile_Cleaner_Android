@@ -40,6 +40,13 @@ class IoFileDeleter(private val delegate: FileDeleter) : FileDeleter {
     override suspend fun afterConsentDialog(item: FileItem) = withContext(Dispatchers.IO) { delegate.afterConsentDialog(item) }
 }
 
+/** Pending-state file I/O never runs on the caller's (main) thread. */
+class IoPendingDeletionStore(private val delegate: PendingDeletionStore) : PendingDeletionStore {
+    override suspend fun save(items: List<FileItem>) = withContext(Dispatchers.IO) { delegate.save(items) }
+    override suspend fun load(): List<FileItem> = withContext(Dispatchers.IO) { delegate.load() }
+    override suspend fun clear() = withContext(Dispatchers.IO) { delegate.clear() }
+}
+
 // ------------------------------------------------------------------------------------- MediaStore
 
 class ResolverMediaDeleteOps(private val resolver: ContentResolver, private val sdkInt: Int) : MediaDeleteOps {
@@ -77,19 +84,23 @@ class AndroidDeletionConsent(
     private val resolver: ContentResolver,
     private val media: MediaDeleter,
     private val sdkInt: Int,
+    private val chunker: ConsentChunker = ConsentChunker(),
 ) : DeletionConsentSource {
 
     override fun next(pending: List<FileItem>): ConsentRequest? {
         val mediaItems = pending.filter { it.source == FileSource.MEDIA_STORE }
         if (mediaItems.isEmpty()) return null
         return when {
-            sdkInt >= Build.VERSION_CODES.R -> batchRequest(mediaItems)
+            sdkInt >= Build.VERSION_CODES.R -> batchRequest(chunker.next(mediaItems))
             sdkInt == Build.VERSION_CODES.Q -> perFileRequest(mediaItems)
             else -> null
         }
     }
 
-    /** Android 11+: one dialog for the whole batch. */
+    /**
+     * Android 11+: one dialog per bounded chunk ([ConsentChunker]); later chunks are requested after this one is
+     * verified. Returns null when the request cannot be built, which the caller reports as CONSENT_UNAVAILABLE.
+     */
     @RequiresApi(Build.VERSION_CODES.R)
     private fun batchRequest(items: List<FileItem>): ConsentRequest? = try {
         ConsentRequest(MediaStore.createDeleteRequest(resolver, items.map { Uri.parse(it.uri) }).intentSender, items)

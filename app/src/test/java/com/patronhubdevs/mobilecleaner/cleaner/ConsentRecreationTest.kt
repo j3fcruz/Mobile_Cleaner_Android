@@ -6,10 +6,12 @@ import com.patronhubdevs.mobilecleaner.domain.model.FileItem
 import com.patronhubdevs.mobilecleaner.domain.model.FileSource
 import com.patronhubdevs.mobilecleaner.fileItem
 import com.patronhubdevs.mobilecleaner.presentation.common.DeletionController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,12 +73,49 @@ class ConsentRecreationTest {
         assertEquals(setOf(a.id), removed)
     }
 
-    @Test fun resultWhileAlreadyVerifyingIsIgnored() {
+    /** Counts what the executor asks the deleter, so duplicate callbacks are provably ignored (not just "total == 2"). */
+    private class CountingDeleter(private val inner: FileDeleter, private val gate: CompletableDeferred<Unit>? = null) : FileDeleter {
+        var deleteCalls = 0; var afterConsentCalls = 0; var existsCalls = 0
+        override suspend fun delete(item: FileItem): DeleteOutcome { deleteCalls++; return inner.delete(item) }
+        override suspend fun exists(item: FileItem): Boolean { existsCalls++; return inner.exists(item) }
+        override suspend fun afterConsentDialog(item: FileItem) { afterConsentCalls++; gate?.await(); inner.afterConsentDialog(item) }
+    }
+
+    @Test fun duplicateCallbackAfterCompletionDoesNotRunTheExecutorAgainAndKeepsTheSameReport() {
         val (d, a, b) = pendingTwo()
-        val c = controller(d)
+        val counting = CountingDeleter(d)
+        val c = controller(counting)
         c.preview(listOf(a, b)); c.confirm()
-        c.onConsentResult(); c.onConsentResult() // duplicate callback after recreation
-        assertEquals(1, c.state.value.report!!.failed.size + c.state.value.report!!.deleted.size - 1)
+        assertEquals("one delete attempt per item", 2, counting.deleteCalls)
+
+        c.onConsentResult()
+        val first = c.state.value.report!!
+        assertTrue(c.state.value.finished)
+        assertEquals("one verification pass per item", 2, counting.afterConsentCalls)
+        val existsAfterFirst = counting.existsCalls
+
+        c.onConsentResult() // duplicate callback after recreation
+        assertEquals("no second pass", 2, counting.afterConsentCalls)
+        assertEquals("no extra existence checks", existsAfterFirst, counting.existsCalls)
+        assertEquals("no extra delete attempts", 2, counting.deleteCalls)
+        assertSame("report identity unchanged", first, c.state.value.report)
+        assertEquals(2, first.failed.size + first.deleted.size)
+    }
+
+    @Test fun duplicateCallbackWhileVerifyingIsIgnored() {
+        val (d, a, b) = pendingTwo()
+        val gate = CompletableDeferred<Unit>()
+        val counting = CountingDeleter(d, gate)
+        val c = controller(counting)
+        c.preview(listOf(a, b)); c.confirm()
+        c.onConsentResult()                       // starts verifying, suspended at the gate on the first item
+        assertTrue(c.state.value.running)
+        c.onConsentResult(); c.onConsentResult()  // duplicate callbacks while a verification is in flight
+        gate.complete(Unit)
+        assertEquals("exactly one pass over the two items", 2, counting.afterConsentCalls)
+        assertEquals(2, counting.deleteCalls)
+        assertTrue(c.state.value.finished)
+        assertEquals(2, c.state.value.report!!.failed.size + c.state.value.report!!.deleted.size)
     }
 
     // ---- Android 10: the retry happens in the deleter layer, so it also happens after recreation

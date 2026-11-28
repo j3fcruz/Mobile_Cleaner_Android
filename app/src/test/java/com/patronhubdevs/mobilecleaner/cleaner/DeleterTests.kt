@@ -126,7 +126,8 @@ class SafDeleterTest {
         assertEquals(FailureReason.PERMISSION_DENIED, outcome(SecurityException()))
         assertEquals(FailureReason.NOT_FOUND, outcome(FileNotFoundException()))
         assertEquals(FailureReason.IO_ERROR, outcome(IOException("disk")))
-        assertEquals(FailureReason.IO_ERROR, outcome(IllegalStateException()))
+        assertEquals(FailureReason.PROVIDER_ERROR, outcome(IllegalStateException()))
+        assertEquals(FailureReason.INVALID_URI, outcome(IllegalArgumentException()))
     }
 
     @Test fun providerReturningFalseIsAFailure() {
@@ -190,7 +191,8 @@ class MediaDeleterTest {
         fun reason(e: Exception) = (deleter(FakeMediaOps(30).apply { behaviour = { throw e } }).delete(mediaItem("1")) as DeleteOutcome.Failed).reason
         assertEquals(FailureReason.NOT_FOUND, reason(FileNotFoundException()))
         assertEquals(FailureReason.IO_ERROR, reason(IOException()))
-        assertEquals(FailureReason.IO_ERROR, reason(IllegalArgumentException()))
+        assertEquals(FailureReason.INVALID_URI, reason(IllegalArgumentException()))
+        assertEquals(FailureReason.PROVIDER_ERROR, reason(IllegalStateException()))
     }
 
     @Test fun undeterminableExistenceIsReportedAsExisting() {
